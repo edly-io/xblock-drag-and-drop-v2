@@ -58,7 +58,7 @@ class AssessmentModeFixture(BaseDragAndDropAjaxFixture):
             data = self._make_submission(item_id, zone_id)
             res = self.call_handler(self.DROP_ITEM_HANDLER, data)
 
-            self.assertEqual(res, {})
+            self.assertEqual(res, {'matched': True})
 
             expected_item_state = {'zone': zone_id, 'correct': True}
 
@@ -816,7 +816,7 @@ class TestDragAndDropAssessmentData(AssessmentModeFixture, unittest.TestCase):
         self.assertEqual(self.block.raw_earned, expected_score)
 
     def test_move_item_back_to_bank(self):
-        """ Once placed, only a decoy can go back to the bank. """
+        """ Any placed item can go back to the bank. """
         self.assertFalse(self.block.completed)  # precondition check
         self._submit_solution({
             0: self.ZONE_1,
@@ -825,9 +825,9 @@ class TestDragAndDropAssessmentData(AssessmentModeFixture, unittest.TestCase):
             3: self.ZONE_1,
         })  # would get a 0.8 score
 
-        res = self.call_handler(self.DROP_ITEM_HANDLER, self._make_submission(0, None), expect_json=False)
-        self.assertEqual(res.status_code, 400)
-        self.assertEqual(self.block.item_state['0']['zone'], self.ZONE_1)
+        self.call_handler(self.DROP_ITEM_HANDLER, self._make_submission(0, None))
+        self.assertNotIn('0', self.block.item_state)
+        self._submit_solution({0: self.ZONE_1})
 
         self._submit_solution({3: None})  # the decoy goes back to the bank: 1.0 score
         self._do_attempt()

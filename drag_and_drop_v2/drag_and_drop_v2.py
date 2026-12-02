@@ -400,7 +400,7 @@ class DragAndDropBlock(
             items = copy.deepcopy(self.data.get('items', ''))
             for item in items:
                 del item['feedback']
-                # A decoy (an item with no zone) is the only kind that can go back to the bank once placed.
+                # A decoy has no zone, so the "x of y matched" total leaves it out.
                 item['decoy'] = not self.get_item_zones(item['id'])
                 # Use item.pop to remove both `item['zone']` and `item['zones']`; we don't have
                 # a guarantee that either will be present, so we can't use `del`. Legacy instances
@@ -1055,14 +1055,13 @@ class DragAndDropBlock(
             self.item_state[str(item['id'])] = self._make_state_from_attempt(item_attempt, is_correct)
             self._publish_item_dropped_event(item_attempt, is_correct)
 
-        return {}
+        return {'matched': is_correct}  # for the "x of y matched" count; the item isn't marked until Submit
 
     def _validate_drop_item(self, item):
         """
-        Validates `drop_item` parameters. A placed item can move to another zone, but only a decoy (an item
-        with no zone) can go back to the bank (zone None).
+        Validates `drop_item` parameters. A placed item can move to another zone or back to the bank (zone None).
         """
-        if item['zone'] is None and not self.get_item_zones(item['val']):
+        if item['zone'] is None:
             return
         zone = self._get_zone_by_uid(item['zone'])
         if not zone:
@@ -1137,7 +1136,7 @@ class DragAndDropBlock(
 
     def _publish_item_to_bank_event(self, item_id, is_correct):
         """
-        Publishes event when a decoy item is moved back to the bank.
+        Publishes event when an item is moved back to the bank.
         """
         item = self._get_item_definition(item_id)
 
@@ -1194,12 +1193,14 @@ class DragAndDropBlock(
     def _get_user_state(self):
         """ Get all user-specific data, and any applicable feedback """
         item_state = self._get_item_state()
-        # In assessment mode, we do not want to leak the correctness info for individual items to the frontend
-        # before an attempt has graded them, so we remove "correct" from all items unless the last attempt's
+        # In assessment mode an item is only marked Correct or Incorrect ("correct") while the last attempt's
         # result is showing. Any drop, Try again or Reset clears that result (`last_attempt_result`).
-        if self.mode == Constants.ASSESSMENT_MODE and not self.last_attempt_result:
+        # "matched" is always sent, for the "x of y matched" count.
+        if self.mode == Constants.ASSESSMENT_MODE:
             for item in item_state.values():
-                del item["correct"]
+                item["matched"] = item["correct"]
+                if not self.last_attempt_result:
+                    del item["correct"]
 
         overall_feedback_msgs, __ = self._get_feedback()
         if self.mode == Constants.STANDARD_MODE:
