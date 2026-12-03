@@ -14,6 +14,7 @@
     "show_problem_header": false,
     "instructions_title": "",
     "instructions_text": "",
+    "show_live_match_count": true,
     "target_img_expanded_url": "/expanded/url/to/drag_and_drop_v2/public/img/triangle.png",
     "auto_zones": 0,
     "target_img_description": "This describes the target image",

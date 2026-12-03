@@ -898,7 +898,8 @@ function DragAndDropBlock(runtime, element, configuration) {
     var M = 77;
 
     var $selectedItem;
-    var tap_selected_at = 0;  // when a mouse click or long press last selected (or deselected) a card
+    // Set when a mouse click selects (or deselects) a card, so the click event that follows doesn't undo it.
+    var ignore_selecting_click = false;
 
     var init = function() {
         // Load the current user state, and load the image, then render the block.
@@ -1564,8 +1565,12 @@ function DragAndDropBlock(runtime, element, configuration) {
     };
 
     // The "x of y matched" count: cards placed in a correct zone, as they are placed. In assessment mode the
-    // server sends "matched" for this, without marking the card until Submit.
+    // server sends "matched" for this, without marking the card until Submit, unless the author turned the
+    // live count off; then it counts the cards placed.
     var matchedCount = function() {
+        if (configuration.mode === DragAndDropBlock.ASSESSMENT_MODE && !configuration.show_live_match_count) {
+            return placedCount();
+        }
         return Object.keys(state.items).filter(function(item_id) {
             return state.items[item_id].correct || state.items[item_id].matched;
         }).length;
@@ -1613,16 +1618,21 @@ function DragAndDropBlock(runtime, element, configuration) {
             }
         });
 
-        // Tap-to-place: with a card selected by a tap or click, tapping a zone places it there. Tapping anywhere
-        // else in the block sends a placed card back to the bank, or just deselects a card still in the bank.
-        // A tap on a card is handled by initDraggable (it selects that card); buttons keep their own action.
+        // Tap-to-place: with a card selected by a tap or click, tapping a zone places it there. Tapping the bank
+        // or the empty space between the bank and the zones sends a placed card back to the bank (or deselects
+        // a bank card). Taps anywhere else (text, the count line, the image outside the zones) do nothing.
+        // A tap on a card is handled by initDraggable (it selects that card).
+        // A new mouse press clears the flag, in case the browser sent no click for the selecting one.
+        $root.on('mousedown', function() {
+            ignore_selecting_click = false;
+        });
         $root.on('click', function(evt) {
             var item = configuration.items.filter(function(i) { return i.grabbed_with === 'tap'; })[0];
-            // The click that ends a click-to-select lands on the container (the card was re-rendered under the
-            // mouse), so it mustn't undo the selection.
-            // ponytail: a time window; a per-gesture flag if 400ms ever proves wrong.
-            var is_selecting_click = Date.now() - tap_selected_at < 400;
-            if (!item || is_selecting_click || $(evt.target).closest('.option, button, a').length) {
+            if (ignore_selecting_click) {
+                ignore_selecting_click = false;
+                return;
+            }
+            if (!item || $(evt.target).closest('.option').length) {
                 return;
             }
             var $zone = $(evt.target).closest('.zone');
@@ -1631,8 +1641,10 @@ function DragAndDropBlock(runtime, element, configuration) {
                     return;  // its own zone: keep it selected
                 }
                 placeGrabbedItem($zone);
-            } else if (state.items[item.id]) {
-                returnItemToBank(item.id);
+            } else if ($(evt.target).closest('.item-bank').length || $(evt.target).is('.drag-container')) {
+                returnItemToBank(item.id);  // does nothing for a card still in the bank
+            } else {
+                return;
             }
             releaseGrabbedItems();
         });
@@ -1868,7 +1880,7 @@ function DragAndDropBlock(runtime, element, configuration) {
                 var ddy = end_y - drag_origin.y;
                 if (Math.sqrt(ddx * ddx + ddy * ddy) < DROP_MIN_DISTANCE) {
                     delete item.drag_position;
-                    tap_selected_at = Date.now();  // see the click handler in initDroppable
+                    ignore_selecting_click = evt.type === 'mouseup';  // see the click handler in initDroppable
                     toggleTapSelection($item, was_tap_selected);
                     return;
                 }

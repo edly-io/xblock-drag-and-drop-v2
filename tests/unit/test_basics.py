@@ -43,6 +43,7 @@ class BasicTests(TestCaseMixin, unittest.TestCase):
             'show_title': False,
             'problem_text': "Problem Drag & Drop",
             'show_problem_header': False,
+            'show_live_match_count': False,
             'showanswer': "attempted",
             'item_background_color': 'cornflowerblue',
             'item_text_color': 'coral',
@@ -100,6 +101,7 @@ class BasicTests(TestCaseMixin, unittest.TestCase):
             "show_problem_header": False,
             "instructions_title": "",
             "instructions_text": "",
+            "show_live_match_count": True,
             # The default background Studio generates, without the dashed zone outlines.
             "target_img_expanded_url": "data:image/svg+xml," + quote(
                 '<svg xmlns="http://www.w3.org/2000/svg" width="390" height="440" data-producer="dndv2" '
@@ -332,6 +334,7 @@ class BasicTests(TestCaseMixin, unittest.TestCase):
         self.assertEqual(self.block.display_name, "Test Drag & Drop")
         self.assertEqual(self.block.question_text, "Problem Drag & Drop")
         self.assertEqual(self.block.show_question_header, False)
+        self.assertEqual(self.block.show_live_match_count, False)
         self.assertEqual(self.block.item_background_color, "cornflowerblue")
         self.assertEqual(self.block.item_text_color, "coral")
         self.assertEqual(self.block.weight, 5)

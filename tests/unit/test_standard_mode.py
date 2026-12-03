@@ -80,6 +80,30 @@ class StandardModeFixture(BaseDragAndDropAjaxFixture):
             "feedback": expected_feedback
         })
 
+    def test_drop_item_wrong_back_to_bank(self):
+        """ A wrongly placed item can go back to the bank; the grade isn't lowered. """
+        self.call_handler(self.DROP_ITEM_HANDLER, {"val": 0, "zone": self.ZONE_2})
+        grade = self.block.raw_earned
+        with patch('workbench.runtime.WorkbenchRuntime.publish', Mock()) as patched_publish:
+            res = self.call_handler(self.DROP_ITEM_HANDLER, {"val": 0, "zone": None})
+        self.assertNotIn('0', self.block.item_state)
+        self.assertFalse(res['correct'])
+        self.assertFalse(res['finished'])
+        self.assertEqual(self.block.raw_earned, grade)
+        bank_events = [
+            call for call in patched_publish.mock_calls
+            if call.args[1] == 'edx.drag_and_drop_v2.item.dropped' and call.args[2]['location'] == 'item bank'
+        ]
+        self.assertEqual(len(bank_events), 1)
+        self.assertEqual(bank_events[0].args[2]['item_id'], 0)
+
+    def test_drop_item_correct_is_locked(self):
+        """ An item in its correct zone can't go back to the bank. """
+        self.call_handler(self.DROP_ITEM_HANDLER, {"val": 0, "zone": self.ZONE_1})
+        res = self.call_handler(self.DROP_ITEM_HANDLER, {"val": 0, "zone": None}, expect_json=False)
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual(self.block.item_state['0']['zone'], self.ZONE_1)
+
     def test_drop_item_correct(self):
         self.block.weight = 2
         item_id, zone_id = 0, self.ZONE_1

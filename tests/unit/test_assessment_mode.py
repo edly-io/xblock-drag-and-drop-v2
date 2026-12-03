@@ -815,6 +815,26 @@ class TestDragAndDropAssessmentData(AssessmentModeFixture, unittest.TestCase):
         self._do_attempt()
         self.assertEqual(self.block.raw_earned, expected_score)
 
+    def test_user_state_matched(self):
+        """ "matched" is always sent; "correct" only while the last attempt's result is showing. """
+        self._submit_solution({0: self.ZONE_1, 1: self.ZONE_1})  # 0 right, 1 wrong
+        items = self.call_handler(self.USER_STATE_HANDLER, data={})['items']
+        self.assertEqual(items['0'], {'zone': self.ZONE_1, 'matched': True})
+        self.assertEqual(items['1'], {'zone': self.ZONE_1, 'matched': False})
+
+        self._do_attempt()
+        items = self.call_handler(self.USER_STATE_HANDLER, data={})['items']
+        self.assertEqual(items['0'], {'zone': self.ZONE_1, 'matched': True, 'correct': True})
+        self.assertEqual(items['1'], {'zone': self.ZONE_1, 'matched': False, 'correct': False})
+
+    def test_live_match_count_off(self):
+        """ With the live count off, nothing tells the learner which placements are right before Submit. """
+        self.block.show_live_match_count = False
+        res = self.call_handler(self.DROP_ITEM_HANDLER, self._make_submission(0, self.ZONE_1))
+        self.assertEqual(res, {})
+        items = self.call_handler(self.USER_STATE_HANDLER, data={})['items']
+        self.assertEqual(items['0'], {'zone': self.ZONE_1})
+
     def test_move_item_back_to_bank(self):
         """ Any placed item can go back to the bank. """
         self.assertFalse(self.block.completed)  # precondition check
