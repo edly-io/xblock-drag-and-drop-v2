@@ -11,7 +11,7 @@ Unreleased
   `feedback` instead of `explanation`.
 * The Studio editor sends its JSON requests as `application/json`, and a generated background whose spaces
   were form-encoded as "+" on save (e.g. by a proxy) is repaired when read, so the block loads again, and is
-  stored repaired on the next save.
+  stored repaired (in the current data URI format, if it was saved in the legacy one) on the next save.
 
 Version 5.0.6 (2026-04-29)
 --------------------------
