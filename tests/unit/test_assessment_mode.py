@@ -688,7 +688,10 @@ class TestDragAndDropAssessmentData(AssessmentModeFixture, unittest.TestCase):
 
         self.block.data['correct_feedback'] = 'Well done'
         self.block.data['incorrect_feedback'] = 'Not yet'
-        self.assertEqual(self.block._get_attempt_result(), {'correct': False, 'feedback': 'Not yet'})
+        self.assertEqual(
+            self.block._get_attempt_result(),  # pylint: disable=protected-access
+            {'correct': False, 'feedback': 'Not yet'},
+        )
 
         self.call_handler('clear_attempt_result', data={})
         self._submit_complete_solution()
@@ -720,7 +723,7 @@ class TestDragAndDropAssessmentData(AssessmentModeFixture, unittest.TestCase):
     @staticmethod
     def _textarea_content(html, css_class):
         """ Returns the text inside the one <textarea> with this class """
-        after_class = html.split('class="{}"'.format(css_class), 1)[1]
+        after_class = html.split(f'class="{css_class}"', 1)[1]
         return after_class.split('>', 1)[1].split('</textarea>', 1)[0]
 
     def test_do_attempt_feedback_correct(self):
