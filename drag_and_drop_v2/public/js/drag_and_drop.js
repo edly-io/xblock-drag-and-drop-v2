@@ -275,7 +275,7 @@ function DragAndDropTemplates(configuration, virtualDomLib) {
     };
 
     // The hint at the top right of a zone. The copy is adapted from the Figma to the interactions
-    // this block supports: drag and keyboard, no tap-to-place.
+    // this block supports: drag, tap-to-place and keyboard.
     var zoneHintText = function(zone_state, ctx) {
         if (zone_state === 'correct') {
             return gettext('Matches');
@@ -287,9 +287,9 @@ function DragAndDropTemplates(configuration, virtualDomLib) {
             return '';
         }
         if (zone_state === 'filled') {
-            return gettext('Drag the card to move it');
+            return gettext('Tap the card to move it');
         }
-        return gettext('Drop a card here');
+        return gettext('Drop or tap to place');
     };
 
     var zoneTemplate = function(zone, ctx) {
@@ -312,6 +312,10 @@ function DragAndDropTemplates(configuration, virtualDomLib) {
             var is_full = configuration.max_items_per_zone && others_in_zone >= configuration.max_items_per_zone;
             if (!in_zone(grabbed_item) && !is_full) {
                 selector += '.is-drop-available';
+                // Figma: a card selected by tap shows every zone it can go to in the Target state.
+                if (grabbed_item.grabbed_with === 'tap') {
+                    selector += '.zone-drop-target';
+                }
             }
         }
         // Decoration for the Uber theme (the block's CSS hides it). Screen readers get the zone
@@ -320,7 +324,7 @@ function DragAndDropTemplates(configuration, virtualDomLib) {
         if (ctx.display_zone_labels) {
             zone_hint = h('p.zone-hint', {attributes: {'aria-hidden': 'true'}}, [
                 h('span.zone-hint-state', zoneHintText(zone_state, ctx)),
-                ctx.finished ? null : h('span.zone-hint-target', gettext('Drop it here'))
+                ctx.finished ? null : h('span.zone-hint-target', gettext('Tap to place here'))
             ]);
         }
         var zone_description_id = zone.prefixed_uid + '-description';
@@ -391,17 +395,18 @@ function DragAndDropTemplates(configuration, virtualDomLib) {
         ]);
     };
 
-    // "1 of 3 actions matched", under the zones.
+    // "1 of 3 actions matched", under the zones. Decoys aren't counted: they have no zone to match.
+    // Hidden while a Submit's result card is showing.
     var placedCountTemplate = function(ctx) {
-        if (!ctx.items.length) {
+        if (!ctx.match_total || ctx.attempt_result) {
             return null;
         }
         var template = ngettext(
             '{placed} of {total} action matched',
             '{placed} of {total} actions matched',
-            ctx.items.length
+            ctx.match_total
         );
-        var text = template.replace('{placed}', ctx.placed_count).replace('{total}', ctx.items.length);
+        var text = template.replace('{placed}', ctx.matched_count).replace('{total}', ctx.match_total);
         return h('div.placed-count', text);
     };
 
@@ -757,7 +762,7 @@ function DragAndDropTemplates(configuration, virtualDomLib) {
                 bank_children.push(itemTemplate(item, ctx));
             }
         });
-        // Lets the empty bank open to one card high while a placed decoy is grabbed, as a keyboard drop target.
+        // Lets the empty bank open to one card high while a placed card is grabbed, as a keyboard drop target.
         if (bank_children.length === 0 && ctx.can_return_to_bank) {
             item_bank_properties.className = 'item-bank-empty';
         }
@@ -893,6 +898,8 @@ function DragAndDropBlock(runtime, element, configuration) {
     var M = 77;
 
     var $selectedItem;
+    // Set when a mouse click selects (or deselects) a card, so the click event that follows doesn't undo it.
+    var ignore_selecting_click = false;
 
     var init = function() {
         // Load the current user state, and load the image, then render the block.
@@ -1424,10 +1431,10 @@ function DragAndDropBlock(runtime, element, configuration) {
 
     // Assessment mode: hides the last attempt's result card and every item's mark. The server does the same
     // when an item is dropped (drop_item) or on Try again (clear_attempt_result).
-    // Only a placed decoy (an item with no zone) can go back to the bank; every other card moves between zones.
+    // A placed card can go back to the bank.
     var canReturnGrabbedToBank = function() {
         return configuration.items.some(function(item) {
-            return item.grabbed && item.decoy && Boolean(state.items[item.id]);
+            return item.grabbed && Boolean(state.items[item.id]);
         });
     };
 
@@ -1436,13 +1443,17 @@ function DragAndDropBlock(runtime, element, configuration) {
             // Nothing to do here, item is already in the bank.
             return;
         }
+        // FLIP: where the card is now (the dragged copy, or its zone spot for a tap or keyboard grab).
+        var from_el = $root.find('.option[aria-grabbed="true"]')[0];
+        var first = from_el ? from_el.getBoundingClientRect() : null;
         delete state.items[item_id];
         clearAttemptResult();  // the answer has changed since the last attempt
         applyState();
+        glideToPlace(item_id, first);
         var url = runtime.handlerUrl(element, 'drop_item');
         var data = {val: item_id, zone: null};
         $.post(url, JSON.stringify(data), 'json').done(function(data) {
-            // In standard mode the decoy back in the bank may be the last change the problem needed.
+            // In standard mode a card back in the bank may be the last change the problem needed (a decoy).
             if (configuration.mode === DragAndDropBlock.STANDARD_MODE) {
                 state.grade = data.grade;
                 if (data.finished) {
@@ -1514,18 +1525,18 @@ function DragAndDropBlock(runtime, element, configuration) {
         clearAttemptResult();  // the answer has changed since the last attempt
 
         applyState();
-        glideToZone(item_id, first);
+        glideToPlace(item_id, first);
         submitLocation(item_id, zone);
     };
 
-    // Glides the card from where it was dropped to its place in the zone. Runs on the next frame, after the
-    // caller has released the grab and the card has its final size. The animation leaves no inline styles.
-    var glideToZone = function(item_id, first) {
+    // Glides the card from where it was dropped to its place in a zone or the bank. Runs on the next frame, after
+    // the caller has released the grab and the card has its final size. The animation leaves no inline styles.
+    var glideToPlace = function(item_id, first) {
         if (!first) {
             return;
         }
         requestAnimationFrame(function() {
-            var el = $root.find('.zone .option').filter(function() { return $(this).data('value') == item_id; })[0];
+            var el = $root.find('.zone .option, .item-bank .option').filter(function() { return $(this).data('value') == item_id; })[0];
             if (!el || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
                 return;
             }
@@ -1551,6 +1562,18 @@ function DragAndDropBlock(runtime, element, configuration) {
 
     var placedCount = function() {
         return Object.keys(state.items).length;
+    };
+
+    // The "x of y matched" count: cards placed in a correct zone, as they are placed. In assessment mode the
+    // server sends "matched" for this, without marking the card until Submit, unless the author turned the
+    // live count off; then it counts the cards placed.
+    var matchedCount = function() {
+        if (configuration.mode === DragAndDropBlock.ASSESSMENT_MODE && !configuration.show_live_match_count) {
+            return placedCount();
+        }
+        return Object.keys(state.items).filter(function(item_id) {
+            return state.items[item_id].correct || state.items[item_id].matched;
+        }).length;
     };
 
     var canGoToBeginning = function() {
@@ -1593,6 +1616,37 @@ function DragAndDropBlock(runtime, element, configuration) {
                 // the default scroll from happening while a zone is focused.
                 evt.preventDefault();
             }
+        });
+
+        // Tap-to-place: with a card selected by a tap or click, tapping a zone places it there. Tapping the bank
+        // or the empty space between the bank and the zones sends a placed card back to the bank (or deselects
+        // a bank card). Taps anywhere else (text, the count line, the image outside the zones) do nothing.
+        // A tap on a card is handled by initDraggable (it selects that card).
+        // A new mouse press clears the flag, in case the browser sent no click for the selecting one.
+        $root.on('mousedown', function() {
+            ignore_selecting_click = false;
+        });
+        $root.on('click', function(evt) {
+            var item = configuration.items.filter(function(i) { return i.grabbed_with === 'tap'; })[0];
+            if (ignore_selecting_click) {
+                ignore_selecting_click = false;
+                return;
+            }
+            if (!item || $(evt.target).closest('.option').length) {
+                return;
+            }
+            var $zone = $(evt.target).closest('.zone');
+            if ($zone.length) {
+                if (state.items[item.id] && state.items[item.id].zone === String($zone.data('uid'))) {
+                    return;  // its own zone: keep it selected
+                }
+                placeGrabbedItem($zone);
+            } else if ($(evt.target).closest('.item-bank').length || $(evt.target).is('.drag-container')) {
+                returnItemToBank(item.id);  // does nothing for a card still in the bank
+            } else {
+                return;
+            }
+            releaseGrabbedItems();
         });
 
         $root.on('blur', '.zone, .item-bank', function(evt) {
@@ -1642,9 +1696,8 @@ function DragAndDropBlock(runtime, element, configuration) {
         };
 
         var isValidDropTarget = function(element) {
-            // A placed card can move to another zone; only a decoy can go back to the bank.
-            return element.classList.contains('zone') ||
-                (element.classList.contains('item-bank') && canReturnGrabbedToBank());
+            // A placed card dropped outside every zone goes back to the bank (onDragEnd).
+            return element.classList.contains('zone');
         };
 
         // If the drag ended on a valid target zone, returns the zone, otherwise returns null;
@@ -1678,6 +1731,7 @@ function DragAndDropBlock(runtime, element, configuration) {
         var onDragStart = function(interaction_type, $item, drag_origin) {
             var item_id = $item.data('value');
             var item = getItemById(item_id);
+            var was_tap_selected = item.grabbed_with === 'tap';
             var $document = $(document);
             publishEvent({
                 event_type: 'edx.drag_and_drop_v2.item.picked_up',
@@ -1818,29 +1872,31 @@ function DragAndDropBlock(runtime, element, configuration) {
                     revertDrag();
                     return;
                 }
-                // A gesture shorter than DROP_MIN_DISTANCE is a click/tap — revert instead of
-                // placing, so a user clicking a zone-placed item cannot accidentally move it.
+                // A gesture shorter than DROP_MIN_DISTANCE is a click/tap: it selects the card for
+                // tap-to-place (or deselects it) instead of moving it.
                 var end_x = (evt.type === 'touchend') ? evt.originalEvent.changedTouches[0].pageX : evt.pageX;
                 var end_y = (evt.type === 'touchend') ? evt.originalEvent.changedTouches[0].pageY : evt.pageY;
                 var ddx = end_x - drag_origin.x;
                 var ddy = end_y - drag_origin.y;
                 if (Math.sqrt(ddx * ddx + ddy * ddy) < DROP_MIN_DISTANCE) {
+                    delete item.drag_position;
+                    ignore_selecting_click = evt.type === 'mouseup';  // see the click handler in initDroppable
+                    toggleTapSelection($item, was_tap_selected);
+                    return;
+                }
+                // Dropped outside every zone, a placed card goes back to the bank; a bank card animates back.
+                var $zone = getTargetZone(evt);
+                if (!$zone && !state.items[item_id]) {
                     revertDrag();
                     return;
                 }
-                // Dropped outside every zone, the card animates back to where it was: its zone or the bank.
-                var $zone = getTargetZone(evt);
+                delete item.drag_position;
                 if ($zone) {
-                    delete item.drag_position;
-                    if ($zone.is('.item-bank')) {
-                        returnItemToBank(item_id);
-                    } else {
-                        placeGrabbedItem($zone);
-                    }
-                    releaseGrabbedItems();
+                    placeGrabbedItem($zone);
                 } else {
-                    revertDrag();
+                    returnItemToBank(item_id);
                 }
+                releaseGrabbedItems();
             };
 
             if (interaction_type === 'mouse') {
@@ -1898,17 +1954,29 @@ function DragAndDropBlock(runtime, element, configuration) {
             var timeout_id = null;
             var cancelDrag = function() {
                 clearTimeout(timeout_id);
+            };
+            // A short tap selects the card for tap-to-place (or deselects it); a scroll does nothing.
+            var endTouch = function(evt) {
+                clearTimeout(timeout_id);
+                $item.off('touchmove', cancelDrag).off('touchend touchcancel', endTouch);
+                var touch = evt.originalEvent.changedTouches[0];
+                var dx = touch.pageX - drag_origin.x;
+                var dy = touch.pageY - drag_origin.y;
+                if (evt.type === 'touchend' && Math.sqrt(dx * dx + dy * dy) < DROP_MIN_DISTANCE) {
+                    evt.preventDefault();  // no emulated mousedown/click after the tap
+                    toggleTapSelection($item, getItemById($item.data('value')).grabbed_with === 'tap');
+                }
                 // Reset handled_by_touch after the potentially emulated mousedown event.
                 setTimeout(function() {
                     handled_by_touch = false;
                 }, 0);
             };
 
-            $item.one('touchmove touchend touchcancel', cancelDrag);
+            $item.on('touchmove', cancelDrag).on('touchend touchcancel', endTouch);
 
             timeout_id = setTimeout(function() {
                 handled_by_touch = false;
-                $item.off('touchmove touchend touchcancel', cancelDrag);
+                $item.off('touchmove', cancelDrag).off('touchend touchcancel', endTouch);
                 onDragStart('touch', $item, drag_origin);
             }, TOUCH_DRAG_DELAY);
         });
@@ -1924,6 +1992,15 @@ function DragAndDropBlock(runtime, element, configuration) {
         });
     };
 
+    // Tap-to-place: a click or tap on a card selects it, and on the selected card deselects it.
+    var toggleTapSelection = function($item, was_selected) {
+        if (was_selected) {
+            releaseGrabbedItems();
+        } else {
+            grabItem($item, 'tap');
+        }
+    };
+
     var grabItem = function($item, interaction_type) {
         var item_id = $item.data('value');
         configuration.items.forEach(function(item) {
@@ -1935,9 +2012,6 @@ function DragAndDropBlock(runtime, element, configuration) {
                 delete item.grabbed_with;
             }
         });
-        // Mirror tap-selection state on the container so the :has() fallback CSS rule
-        // (.drag-container.has-tap-selection .zone) works in browsers without :has() support.
-        $root.find('.drag-container').toggleClass('has-tap-selection', interaction_type === 'tap');
         // Lets the theme show the focused zone as the drop Target during keyboard placement.
         $root.find('.drag-container').toggleClass('has-keyboard-selection', interaction_type === 'keyboard');
         $root.removeClass('is-just-checked');
@@ -1950,7 +2024,6 @@ function DragAndDropBlock(runtime, element, configuration) {
             item.grabbed = false;
             delete item.grabbed_with;
         });
-        $root.find('.drag-container').removeClass('has-tap-selection');
         $root.find('.drag-container').removeClass('has-keyboard-selection');
         applyState();
     };
@@ -1994,6 +2067,8 @@ function DragAndDropBlock(runtime, element, configuration) {
                     setScreenReaderMessages(data.correct
                         ? data.feedback.map(function(f) { return f.message; }).join(' ') || null
                         : incorrectPlacementMessage(zone));
+                } else {
+                    state.items[item_id].matched = Boolean(data.matched);
                 }
                 applyState();
                 if (state.feedback && state.feedback.length > 0) {
@@ -2201,7 +2276,7 @@ function DragAndDropBlock(runtime, element, configuration) {
             return itemProperties;
         });
 
-        // While a placed decoy is grabbed the bank is a drop target, so it must be able to gain focus.
+        // While a placed card is grabbed the bank is a drop target, so it must be able to gain focus.
         var can_return_to_bank = state.keyboard_placement_mode && canReturnGrabbedToBank();
 
         var context = {
@@ -2238,7 +2313,8 @@ function DragAndDropBlock(runtime, element, configuration) {
             submit_spinner: state.submit_spinner,
             attempt_result: state.attempt_result,
             attempts_remain: attemptsRemain(),
-            placed_count: placedCount(),
+            matched_count: matchedCount(),
+            match_total: configuration.items.filter(function(item) { return !item.decoy; }).length,
             show_try_again: showTryAgain(),
             finished: Boolean(state.finished),
             disable_go_to_beginning_button: !canGoToBeginning(),

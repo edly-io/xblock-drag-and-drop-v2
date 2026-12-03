@@ -96,6 +96,13 @@
                       {% trans fields.instructions_text.help %}
                     </div>
 
+                    <label class="checkbox-label" title="{% trans fields.show_live_match_count.help %}">
+                      <input class="show-live-match-count" type="checkbox"
+                        {% if self.show_live_match_count %}checked="checked"{% endif %}>
+                      {% trans fields.show_live_match_count.display_name %}
+                      <span class="sr">{% trans fields.show_live_match_count.help %}</span>
+                    </label>
+
                     <label class="h4">
                         <span>{% trans "Introductory feedback (screen readers only)" %}</span>
                         <textarea class="intro-feedback"

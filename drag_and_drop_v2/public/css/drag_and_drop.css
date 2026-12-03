@@ -296,8 +296,7 @@
 }
 
 /* RESPONSIVE: C3 — tap-to-place selected state.
-   Uses a contrasting outline so the selection is visible without relying on color alone.
-   The ::after glyph provides a non-color indicator (check-mark badge) required by WCAG 1.4.1. */
+   Uses a contrasting outline so the selection is visible without relying on color alone. */
 .xblock--drag-and-drop .drag-container .option.grabbed-with-tap {
     outline: 3px solid #fff;
     outline-offset: -3px;
@@ -305,41 +304,6 @@
     opacity: .85;
     z-index: 20 !important;
     position: relative;
-}
-
-.xblock--drag-and-drop .drag-container .option.grabbed-with-tap::after {
-    content: '\2713'; /* check mark */
-    position: absolute;
-    top: -8px;
-    right: -8px;
-    width: 18px;
-    height: 18px;
-    line-height: 18px;
-    font-size: 11px;
-    text-align: center;
-    background-color: var(--dnd-brand);
-    color: #fff;
-    border: 2px solid #fff;
-    border-radius: 50%;
-    pointer-events: none;
-}
-
-/* RESPONSIVE: C3 — when a tap selection is active, highlight available drop zones.
-   Two parallel rules achieve progressive enhancement:
-   1. Class-based fallback (.has-tap-selection added by JS) works in all browsers.
-   2. :has()-based rule upgrades to a semi-transparent outline where both :has() and
-      color-mix() are supported (Chrome 111+, Firefox 121+, Safari 16.2+).
-   The grabbed-with-tap class and has-tap-selection are set by JS grabItem('tap').
-   TODO: JS tap-to-place detection (touchend without touchmove) is not yet implemented;
-   these rules are infrastructure for that feature. */
-.xblock--drag-and-drop .drag-container.has-tap-selection .zone {
-    outline: 2px dashed var(--dnd-brand);
-    outline-offset: -2px;
-}
-.xblock--drag-and-drop .drag-container:has(.grabbed-with-tap) .zone {
-    outline: 2px dashed var(--dnd-brand);                                           /* fallback: no color-mix */
-    outline: 2px dashed color-mix(in srgb, var(--dnd-brand) 70%, transparent);     /* progressive enhancement */
-    outline-offset: -2px;
 }
 
 .xblock--drag-and-drop .drag-container .option img {

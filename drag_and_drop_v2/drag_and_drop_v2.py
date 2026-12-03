@@ -155,6 +155,16 @@ class DragAndDropBlock(
         default="",
         enforce_type=True,
     )
+    show_live_match_count = Boolean(
+        display_name=_("Show live match count"),
+        help=_("Assessment mode: count the cards placed in a correct zone (\"2 of 5 actions matched\") as the "
+               "learner places them, before Submit. This tells learners which placements are right, so turn it "
+               "off for graded assessments. When off, the line counts the cards placed."),
+        scope=Scope.settings,
+        default=True,
+        enforce_type=True,
+    )
+
     showanswer = String(
         display_name=_("Show answer"),
         help=_("Defines when to show the answer to the problem. "
@@ -400,7 +410,7 @@ class DragAndDropBlock(
             items = copy.deepcopy(self.data.get('items', ''))
             for item in items:
                 del item['feedback']
-                # A decoy (an item with no zone) is the only kind that can go back to the bank once placed.
+                # A decoy has no zone, so the "x of y matched" total leaves it out.
                 item['decoy'] = not self.get_item_zones(item['id'])
                 # Use item.pop to remove both `item['zone']` and `item['zones']`; we don't have
                 # a guarantee that either will be present, so we can't use `del`. Legacy instances
@@ -440,6 +450,7 @@ class DragAndDropBlock(
             "show_problem_header": self.show_question_header,
             "instructions_title": self.instructions_title,
             "instructions_text": self.instructions_text,
+            "show_live_match_count": self.show_live_match_count,
             "target_img_expanded_url": target_img_url,
             "auto_zones": auto_zones,
             "target_img_description": self.target_img_description,
@@ -532,6 +543,7 @@ class DragAndDropBlock(
         self.show_question_header = submissions.get('show_problem_header', self.show_question_header)
         self.instructions_title = submissions.get('instructions_title', self.instructions_title)
         self.instructions_text = submissions.get('instructions_text', self.instructions_text)
+        self.show_live_match_count = submissions.get('show_live_match_count', self.show_live_match_count)
         self.weight = float(submissions['weight'])
         self.item_background_color = submissions['item_background_color']
         self.item_text_color = submissions['item_text_color']
@@ -1088,14 +1100,18 @@ class DragAndDropBlock(
             self.item_state[str(item['id'])] = self._make_state_from_attempt(item_attempt, is_correct)
             self._publish_item_dropped_event(item_attempt, is_correct)
 
+        if self.show_live_match_count:
+            return {'matched': is_correct}  # for the "x of y matched" count; the item isn't marked until Submit
         return {}
 
     def _validate_drop_item(self, item):
         """
-        Validates `drop_item` parameters. A placed item can move to another zone, but only a decoy (an item
-        with no zone) can go back to the bank (zone None).
+        Validates `drop_item` parameters. A placed item can move to another zone or back to the bank (zone None),
+        except that in standard mode an item in its correct zone can't go back to the bank.
         """
-        if item['zone'] is None and not self.get_item_zones(item['val']):
+        if item['zone'] is None:
+            if self.mode == Constants.STANDARD_MODE and self.item_state.get(str(item['val']), {}).get('correct'):
+                raise JsonHandlerError(400, "Item is already in a correct zone.")
             return
         zone = self._get_zone_by_uid(item['zone'])
         if not zone:
@@ -1170,7 +1186,7 @@ class DragAndDropBlock(
 
     def _publish_item_to_bank_event(self, item_id, is_correct):
         """
-        Publishes event when a decoy item is moved back to the bank.
+        Publishes event when an item is moved back to the bank.
         """
         item = self._get_item_definition(item_id)
 
@@ -1227,12 +1243,15 @@ class DragAndDropBlock(
     def _get_user_state(self):
         """ Get all user-specific data, and any applicable feedback """
         item_state = self._get_item_state()
-        # In assessment mode, we do not want to leak the correctness info for individual items to the frontend
-        # before an attempt has graded them, so we remove "correct" from all items unless the last attempt's
+        # In assessment mode an item is only marked Correct or Incorrect ("correct") while the last attempt's
         # result is showing. Any drop, Try again or Reset clears that result (`last_attempt_result`).
-        if self.mode == Constants.ASSESSMENT_MODE and not self.last_attempt_result:
+        # "matched" is sent for the live "x of y matched" count, when the author shows it.
+        if self.mode == Constants.ASSESSMENT_MODE:
             for item in item_state.values():
-                del item["correct"]
+                if self.show_live_match_count:
+                    item["matched"] = item["correct"]
+                if not self.last_attempt_result:
+                    del item["correct"]
 
         overall_feedback_msgs, __ = self._get_feedback()
         if self.mode == Constants.STANDARD_MODE:
