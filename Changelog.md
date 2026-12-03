@@ -10,8 +10,8 @@ Unreleased
 * The `show_answer` handler no longer returns `explanation`, and the user state's `attempt_result` returns
   `feedback` instead of `explanation`.
 * The Studio editor sends its JSON requests as `application/json`, and a generated background whose spaces
-  were form-encoded as "+" on save (e.g. by a proxy) is repaired when read, so the block loads again, and is
-  stored repaired (in the current data URI format, if it was saved in the legacy one) on the next save.
+  were form-encoded as "+" on save (e.g. by a proxy) is repaired when read, so the block loads again. Saving the
+  block stores its generated background repaired and in the current data URI format (legacy-format ones too).
 
 Version 5.0.6 (2026-04-29)
 --------------------------
